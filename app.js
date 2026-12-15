@@ -1,6 +1,6 @@
 /* ==========================================================================
    LOTO 5/90 RESEARCH LAB — app.js
-   VERSION 14.3 — Dev.Assamoi / H@B
+   VERSION 14.3.1 (Corrigée) — Dev.Assamoi / H@B
 
    Laboratoire statistique & test de règles heuristiques :
    - Historique des tirages actuels : 5 gagnants + 5 machines
@@ -22,7 +22,7 @@
    1. CONFIGURATION
    ========================================================================== */
 
-const APP_VERSION = "14.3";
+const APP_VERSION = "14.3.1";
 
 const STORAGE_KEY = "loto590_history_v12";
 const ARCHIVE_STORAGE_KEY = "loto590_archive_1993_2011_v12";
@@ -821,32 +821,29 @@ function analyzeForSpecificHour(targetDate, hourLabel) {
 function clampLotoNum(n) {
   const val = Number(n);
   if (!Number.isInteger(val)) return null;
-  let res = val;
-  while (res > NUMBER_MAX) res -= NUMBER_MAX;
-  while (res < NUMBER_MIN) res += NUMBER_MAX;
-  return res >= NUMBER_MIN && res <= NUMBER_MAX ? res : null;
+  const mod = ((val - NUMBER_MIN) % NUMBER_MAX + NUMBER_MAX) % NUMBER_MAX;
+  return mod + NUMBER_MIN;
 }
 
 function computePdfMethodSuggestions(analysis, countryCode = DEFAULT_COUNTRY_CODE) {
   const dayNum = getDayOfMonth(analysis.targetDate) || 1;
-  const code = Number(countryCode) || DEFAULT_COUNTRY_CODE;
+  const code = Number.isFinite(Number(countryCode))
+    ? Number(countryCode)
+    : DEFAULT_COUNTRY_CODE;
 
-  // Règle 1 : Codes 50, 63, 75 + jour - code pays (25)[span_2](start_span)[span_2](end_span)
+  // Règle 1 : Codes 50, 63, 75 + jour - code pays (25)
   const m1 = [50, 63, 75]
     .map(base => clampLotoNum(base + dayNum - code))
     .filter(Boolean);
 
-  // Règle 2 : 3 premiers gagnants du dernier tirage antérieur + code pays (modulo 90 si > 90)[span_3](start_span)[span_3](end_span)
+  // Règle 2 : 3 premiers gagnants du dernier tirage antérieur + code pays (modulo 90)
   const lastPastDraw = analysis.pastDraws[analysis.pastDraws.length - 1];
   const lastWinners = safeArray(lastPastDraw?.winners).slice(0, 3);
   const m2 = lastWinners
-    .map(w => {
-      const sum = w + code;
-      return clampLotoNum(sum > NUMBER_MAX ? sum - NUMBER_MAX : sum);
-    })
+    .map(w => clampLotoNum(Number(w) + code))
     .filter(Boolean);
 
-  // Règle 3 : Chiffre répété dans les tirages récents -> suite (+1)[span_4](start_span)[span_4](end_span)
+  // Règle 3 : Chiffre répété dans les tirages récents -> suite (+1)
   const recentPast = analysis.pastDraws.slice(-8);
   const repeatedNext = [];
 
@@ -860,7 +857,8 @@ function computePdfMethodSuggestions(analysis, countryCode = DEFAULT_COUNTRY_COD
 
     Object.keys(counts).forEach(ch => {
       if (counts[ch] >= 2) {
-        const doubleVal = Number(ch) * 10 + Number(ch);
+        const digit = Number(ch);
+        const doubleVal = digit * 10 + digit;
         const nextVal = clampLotoNum(doubleVal + 1);
         if (nextVal && !repeatedNext.includes(nextVal)) {
           repeatedNext.push(nextVal);
@@ -887,7 +885,7 @@ function renderPdfMethodSuggestions(analysis) {
     section.innerHTML = `
       <h2>📘 Test Pistes Méthode PDF (Code 25 / Répétés)</h2>
       <p class="section-description">
-        Pistes expérimentales basées sur les règles du document (codes + jour − 25, 3 gagnants précédents + 25, chiffres répétés + 1)[span_5](start_span)[span_5](end_span).
+        Pistes expérimentales basées sur les règles du document (codes + jour − 25, 3 gagnants précédents + 25, chiffres répétés + 1).
       </p>
       <div id="pdfMethodSuggestions" class="stats-summary"></div>
     `;
@@ -899,10 +897,10 @@ function renderPdfMethodSuggestions(analysis) {
   const dayNum = getDayOfMonth(analysis.targetDate) || 1;
 
   container.innerHTML = `
-    <div><strong>M1 (50/63/75 + J${dayNum} − 25) :</strong> ${
+    <div><strong>M1 (50/63/75 + J${escapeHTML(dayNum)} − ${escapeHTML(DEFAULT_COUNTRY_CODE)}) :</strong> ${
       sugg.m1.length ? sugg.m1.map(pad2).join(" - ") : "—"
     }</div>
-    <div><strong>M2 (3 Gagnants précédents + 25 / mod 90) :</strong> ${
+    <div><strong>M2 (3 Gagnants précédents + ${escapeHTML(DEFAULT_COUNTRY_CODE)} / mod 90) :</strong> ${
       sugg.m2.length ? sugg.m2.map(pad2).join(" - ") : "—"
     }</div>
     <div><strong>Règle répétition (+1) :</strong> ${
@@ -966,9 +964,9 @@ function renderRanking(container, items) {
     row.innerHTML = `
       <span class="ranking-position">${index + 1}</span>
       <strong>${pad2(item.number)}</strong>
-      <span>Score : ${item.score}</span>
-      <span>Fréquence : ${item.frequency}</span>
-      <span>Retard : ${item.gap}</span>
+      <span>Score : ${escapeHTML(item.score)}</span>
+      <span>Fréquence : ${escapeHTML(item.frequency)}</span>
+      <span>Retard : ${escapeHTML(item.gap)}</span>
     `;
     container.appendChild(row);
   });
@@ -1191,17 +1189,17 @@ function renderAllHoursSchedule() {
       return;
     }
 
-    const base2W = analysis.baseWinners.map(x => pad2(x.number)).join(" - ");
-    const base2M = analysis.baseMachines.map(x => pad2(x.number)).join(" - ");
-    const top5W = analysis.winners.slice(0, 5).map(x => pad2(x.number)).join(" - ");
-    const top5M = analysis.machines.slice(0, 5).map(x => pad2(x.number)).join(" - ");
+    const base2W = escapeHTML(analysis.baseWinners.map(x => pad2(x.number)).join(" - "));
+    const base2M = escapeHTML(analysis.baseMachines.map(x => pad2(x.number)).join(" - "));
+    const top5W = escapeHTML(analysis.winners.slice(0, 5).map(x => pad2(x.number)).join(" - "));
+    const top5M = escapeHTML(analysis.machines.slice(0, 5).map(x => pad2(x.number)).join(" - "));
 
     const card = document.createElement("div");
     card.className = "hour-analysis-card";
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong>${hour}</strong>
-        <small>${analysis.sameHourCount} réf. ${hour} • ${analysis.pastDrawCount} tirages</small>
+        <strong>${escapeHTML(hour)}</strong>
+        <small>${analysis.sameHourCount} réf. ${escapeHTML(hour)} • ${analysis.pastDrawCount} tirages</small>
       </div>
       <div><strong>Base 2 Gagnants :</strong> ${base2W} • <strong>Base 2 Machines :</strong> ${base2M}</div>
       <div><strong>Top 5 Gagnants :</strong> ${top5W}</div>
@@ -1719,12 +1717,23 @@ function bindHistoryFilters() {
   }
 }
 
+function getPreviousDayOfMonth(dateStr) {
+  const parsed = parseISODate(dateStr);
+  if (!parsed) return 30;
+  const prevDate = new Date(Date.UTC(
+    parsed.getUTCFullYear(),
+    parsed.getUTCMonth(),
+    parsed.getUTCDate() - 1
+  ));
+  return prevDate.getUTCDate();
+}
+
 function syncDayInputsFromDate(dateStr, dateCurrent, datePrev) {
   const parsed = parseISODate(dateStr);
   if (!parsed) return;
   const day = parsed.getUTCDate();
   if (dateCurrent) dateCurrent.value = String(day);
-  if (datePrev) datePrev.value = String(day > 1 ? day - 1 : 30);
+  if (datePrev) datePrev.value = String(getPreviousDayOfMonth(dateStr));
 }
 
 function bindDateSync() {
@@ -1748,18 +1757,38 @@ function bindDateSync() {
       const day = Math.min(31, Math.max(1, Number(dateCurrent.value) || 1));
       dateCurrent.value = String(day);
       const parts = (targetDate.value || todayLocalISO()).split("-");
-      targetDate.value = `${parts[0]}-${parts[1]}-${pad2(day)}`;
-      if (datePrev) datePrev.value = String(day > 1 ? day - 1 : 30);
+      const candidate = `${parts[0]}-${parts[1]}-${pad2(day)}`;
+      if (isValidDate(candidate)) {
+        targetDate.value = candidate;
+      }
+      if (datePrev) datePrev.value = String(getPreviousDayOfMonth(targetDate.value));
       calculateAnalysis();
       if ($("allHoursSchedule")) renderAllHoursSchedule();
     });
   }
 
-  if (datePrev) {
+  if (datePrev && targetDate) {
     datePrev.addEventListener("change", () => {
-      const prev = Math.min(31, Math.max(1, Number(datePrev.value) || 1));
-      datePrev.value = String(prev);
+      const prevDay = Math.min(31, Math.max(1, Number(datePrev.value) || 1));
+      datePrev.value = String(prevDay);
+      const parsed = parseISODate(targetDate.value || todayLocalISO());
+      if (parsed) {
+        const nextDate = new Date(Date.UTC(
+          parsed.getUTCFullYear(),
+          parsed.getUTCMonth(),
+          prevDay + 1
+        ));
+        if (!Number.isNaN(nextDate.getTime())) {
+          targetDate.value = [
+            nextDate.getUTCFullYear(),
+            pad2(nextDate.getUTCMonth() + 1),
+            pad2(nextDate.getUTCDate())
+          ].join("-");
+          if (dateCurrent) dateCurrent.value = String(nextDate.getUTCDate());
+        }
+      }
       calculateAnalysis();
+      if ($("allHoursSchedule")) renderAllHoursSchedule();
     });
   }
 }
